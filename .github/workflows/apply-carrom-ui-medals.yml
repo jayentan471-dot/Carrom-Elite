@@ -28,10 +28,15 @@ jobs:
           const root = '/tmp/carrom-source/carromelite_migration/src';
           const layoutPath = root + '/components/layout/AppLayout.jsx';
           let layout = fs.readFileSync(layoutPath, 'utf8');
-          layout = layout.replace(/<span\\b[^>]*>\\s*ELO\\s*·\\s*Race\\s*·\\s*Challenge\\s*<\\/span>/, '');
-          if (/ELO\\s*·\\s*Race\\s*·\\s*Challenge/.test(layout)) {
-            throw new Error('Could not remove the header tagline; refusing to commit a partial fix.');
+          const tagline = 'ELO · Race · Challenge';
+          const taglineAt = layout.indexOf(tagline);
+          if (taglineAt !== -1) {
+            const open = layout.lastIndexOf('<span', taglineAt);
+            const close = layout.indexOf('</span>', taglineAt);
+            if (open === -1 || close === -1) throw new Error('Could not locate the header tagline span.');
+            layout = layout.slice(0, open) + layout.slice(close + 7);
           }
+          if (layout.includes(tagline)) throw new Error('Header tagline still present after removal.');
           fs.writeFileSync(layoutPath, layout);
 
           const podiumPath = root + '/components/leaderboard/PodiumRank.jsx';
