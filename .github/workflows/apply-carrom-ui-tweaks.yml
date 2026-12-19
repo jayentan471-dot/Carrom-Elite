@@ -1,0 +1,99 @@
+name: Apply Carrom UI tweaks
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/apply-carrom-ui-tweaks.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  patch-source-archive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Apply header and leaderboard medal changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          unzip -o carromelite-source-safe.zip -d /tmp/carrom-source
+
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+
+          const root = '/tmp/carrom-source/carromelite_migration/src';
+          const layoutPath = root + '/components/layout/AppLayout.jsx';
+          let layout = fs.readFileSync(layoutPath, 'utf8');
+          const tagline = '              <span className="mt-1 text-[8.5px] font-semibold uppercase tracking-[0.3em] text-foreground/45">\n                ELO · Race · Challenge\n              </span>\n';
+          if (layout.includes(tagline)) {
+            layout = layout.replace(tagline, '');
+          } else if (layout.includes('ELO · Race · Challenge')) {
+            throw new Error('Found the header tagline but its surrounding markup differs; stopping rather than making an unsafe edit.');
+          } else {
+            throw new Error('Could not find the expected header tagline; stopping rather than making an unsafe edit.');
+          }
+          fs.writeFileSync(layoutPath, layout);
+
+          const podiumPath = root + '/components/leaderboard/PodiumRank.jsx';
+          const podium = `import React, { useId } from 'react';
+
+          const FINISHES = [
+            { light: '#fff5c9', mid: '#e9b83f', deep: '#8a5410', ink: '#452703' },
+            { light: '#ffffff', mid: '#cfd6db', deep: '#77838b', ink: '#273038' },
+            { light: '#ffe0c2', mid: '#cd8447', deep: '#75401f', ink: '#341a0b' },
+          ];
+
+          export default function PodiumRank({ rank, className = 'h-12 w-11' }) {
+            const uid = useId().replace(/:/g, '');
+            const medal = \`medal-\${uid}\`;
+            const ribbon = \`ribbon-\${uid}\`;
+            const f = FINISHES[rank - 1];
+
+            return (
+              <svg viewBox="0 0 44 48" className={\`\${className} shrink-0\`} role="img" aria-label={\`Rank \${rank}\`}>
+                <defs>
+                  <radialGradient id={medal} cx="34%" cy="24%" r="78%">
+                    <stop offset="0" stopColor={f.light} />
+                    <stop offset="0.58" stopColor={f.mid} />
+                    <stop offset="1" stopColor={f.deep} />
+                  </radialGradient>
+                  <linearGradient id={ribbon} x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0" stopColor={f.light} />
+                    <stop offset="0.5" stopColor={f.mid} />
+                    <stop offset="1" stopColor={f.deep} />
+                  </linearGradient>
+                </defs>
+
+                {/* Split ribbon tails, behind the medal */}
+                <path d="M10 3 L20 8 L17.5 25 L12.8 21 L8.5 24 Z" fill={\`url(#\${ribbon})\`} stroke={f.deep} strokeWidth="0.8" strokeLinejoin="round" />
+                <path d="M34 3 L24 8 L26.5 25 L31.2 21 L35.5 24 Z" fill={\`url(#\${ribbon})\`} stroke={f.deep} strokeWidth="0.8" strokeLinejoin="round" />
+                <path d="M11.2 5 L18 9" fill="none" stroke={f.light} strokeOpacity="0.7" strokeWidth="1" strokeLinecap="round" />
+                <path d="M32.8 5 L26 9" fill="none" stroke={f.light} strokeOpacity="0.7" strokeWidth="1" strokeLinecap="round" />
+
+                {/* Round, embossed leaderboard medal */}
+                <circle cx="22" cy="29" r="16.5" fill={f.deep} />
+                <circle cx="22" cy="28.5" r="16" fill={\`url(#\${ribbon})\`} stroke={f.deep} strokeWidth="0.8" />
+                <circle cx="22" cy="28.5" r="13.1" fill={\`url(#\${medal})\`} stroke={f.light} strokeOpacity="0.65" strokeWidth="0.9" />
+                <circle cx="22" cy="28.5" r="10.8" fill="none" stroke={f.deep} strokeOpacity="0.4" strokeWidth="0.7" />
+                <path d="M11.7 23.5 A12.4 12.4 0 0 1 21.4 16.4" fill="none" stroke="#fff" strokeOpacity="0.78" strokeWidth="1.5" strokeLinecap="round" />
+
+                <text x="22" y="33.5" textAnchor="middle" fontFamily="Arial, sans-serif" fontSize="14" fontWeight="900" fill={f.ink} stroke={f.light} strokeOpacity="0.22" strokeWidth="0.35">{rank}</text>
+              </svg>
+            );
+          }
+          `;
+          fs.writeFileSync(podiumPath, podium);
+          NODE
+
+          cd /tmp/carrom-source
+          zip -qr "$GITHUB_WORKSPACE/carromelite-source-safe.zip" carromelite_migration
+          cd "$GITHUB_WORKSPACE"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add carromelite-source-safe.zip
+          git commit -m "Update header and leaderboard rank medals"
+          git push
