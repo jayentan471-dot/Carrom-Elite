@@ -1,0 +1,93 @@
+name: Apply Carrom UI medal correction
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/apply-carrom-ui-medals.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  patch-source-archive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Apply 8 Ball Pool leaderboard medal styling
+        shell: bash
+        run: |
+          set -euo pipefail
+          unzip -o carromelite-source-safe.zip -d /tmp/carrom-source
+
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+
+          const root = '/tmp/carrom-source/carromelite_migration/src';
+          const layoutPath = root + '/components/layout/AppLayout.jsx';
+          let layout = fs.readFileSync(layoutPath, 'utf8');
+          layout = layout.replace(/\s*<span className="mt-1 text-\[8\.5px\] font-semibold uppercase tracking-\[0\.3em\] text-foreground\/45">\s*ELO · Race · Challenge\s*<\/span>/, '');
+          fs.writeFileSync(layoutPath, layout);
+
+          const podiumPath = root + '/components/leaderboard/PodiumRank.jsx';
+          const podium = String.raw`import React, { useId } from 'react';
+
+          const FINISHES = [
+            { light: '#fff3a6', mid: '#f3b51b', deep: '#9a5a08', edge: '#ffd84b', number: '#ffd52e' },
+            { light: '#ffffff', mid: '#c8d0d7', deep: '#66727d', edge: '#eef2f5', number: '#ffffff' },
+            { light: '#ffd4a1', mid: '#c97838', deep: '#713817', edge: '#f0a45d', number: '#fff0df' },
+          ];
+
+          export default function PodiumRank({ rank, className = 'h-12 w-11' }) {
+            const uid = useId().replace(/:/g, '');
+            if (rank < 1 || rank > 3) return <span className={className} aria-label={'Rank ' + rank}>{rank}</span>;
+            const face = 'medal-face-' + uid;
+            const rim = 'medal-rim-' + uid;
+            const ribbon = 'ribbon-' + uid;
+            const f = FINISHES[rank - 1];
+
+            return (
+              <svg viewBox="0 0 44 48" className={className + ' shrink-0'} role="img" aria-label={'Rank ' + rank}>
+                <defs>
+                  <radialGradient id={face} cx="32%" cy="24%" r="78%">
+                    <stop offset="0" stopColor={f.light} />
+                    <stop offset="0.62" stopColor={f.mid} />
+                    <stop offset="1" stopColor={f.deep} />
+                  </radialGradient>
+                  <linearGradient id={rim} x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0" stopColor={f.edge} />
+                    <stop offset="0.5" stopColor={f.mid} />
+                    <stop offset="1" stopColor={f.deep} />
+                  </linearGradient>
+                  <linearGradient id={ribbon} x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0" stopColor="#f45b50" />
+                    <stop offset="1" stopColor="#a90e18" />
+                  </linearGradient>
+                </defs>
+                <path d="M11 23 L18 25 L16.2 46 L11.8 41.8 L7.8 45 Z" fill={'url(#' + ribbon + ')'} stroke="#8e1118" strokeWidth="0.8" strokeLinejoin="round" />
+                <path d="M33 23 L26 25 L27.8 46 L32.2 41.8 L36.2 45 Z" fill={'url(#' + ribbon + ')'} stroke="#8e1118" strokeWidth="0.8" strokeLinejoin="round" />
+                <path d="M11.5 27 L15.5 28" stroke="#ffb0a3" strokeWidth="1" strokeLinecap="round" opacity="0.75" />
+                <path d="M32.5 27 L28.5 28" stroke="#ffb0a3" strokeWidth="1" strokeLinecap="round" opacity="0.75" />
+                <path d="M22 1.8 L25.3 4.1 L29.2 3.5 L31.1 7 L35 8.5 L35 12.7 L38 15.8 L36.7 19.8 L38 23.7 L34.7 26.7 L34.2 30.8 L30.2 32.4 L27.7 36 L23.5 35.6 L20 38 L16.6 35.3 L12.5 35.5 L10.2 31.9 L6.3 30.2 L6.5 26 L3.4 23 L4.8 19 L3.5 15 L6.7 12 L7.2 7.9 L11.2 6.3 L13.7 2.7 L17.9 3.1 Z" fill={f.deep} />
+                <circle cx="22" cy="19.8" r="15.8" fill={'url(#' + rim + ')'} stroke={f.deep} strokeWidth="0.7" />
+                <circle cx="22" cy="19.8" r="13.2" fill={'url(#' + face + ')'} stroke={f.edge} strokeWidth="1.1" />
+                <circle cx="22" cy="19.8" r="10.8" fill="none" stroke={f.deep} strokeOpacity="0.42" strokeWidth="0.75" />
+                <path d="M11.4 15.4 A12 12 0 0 1 21.1 7.9" fill="none" stroke="#fff" strokeOpacity="0.8" strokeWidth="1.5" strokeLinecap="round" />
+                <text x="22" y="25.1" textAnchor="middle" fontFamily="Arial, sans-serif" fontSize="15" fontWeight="900" fill={f.number} stroke={f.deep} strokeWidth="0.8" paintOrder="stroke">{rank}</text>
+              </svg>
+            );
+          }
+          `;
+          fs.writeFileSync(podiumPath, podium);
+          NODE
+
+          cd /tmp/carrom-source
+          zip -qr "$GITHUB_WORKSPACE/carromelite-source-safe.zip" carromelite_migration
+          cd "$GITHUB_WORKSPACE"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add carromelite-source-safe.zip
+          git commit -m "Match 8 Ball Pool leaderboard medal style"
+          git push
